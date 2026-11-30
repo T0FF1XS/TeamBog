@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Kitchen | Lanay</title>
+        <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Great+Vibes&display=swap"
+        />
+        <link
+            rel="stylesheet"
+            href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        />
+        <link rel="stylesheet" href="../assets/style.css" />
+    </head>
+    <body>
+        <div class="bgart" aria-hidden="true">
+            <span class="ring"></span>
+            <img src="../assets/images/logo.png" alt="" />
+            <span class="wave"></span>
+        </div>
+
+        <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+            <defs>
+                <symbol id="nigiri" viewBox="0 0 64 64">
+                    <rect x="10" y="30" width="44" height="18" rx="9" fill="#fff" />
+                    <path d="M8 32c4-14 44-14 48 0z" fill="#F4A58A" />
+                    <path
+                        d="M20 26l4 4M32 24l4 4M44 26l4 4"
+                        stroke="#fff"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                    />
+                </symbol>
+                <symbol id="bowl" viewBox="0 0 64 64">
+                    <path d="M8 30h48c0 16-10 24-24 24S8 46 8 30z" fill="#fff" />
+                    <path d="M16 30c0-9 8-14 16-14s16 5 16 14z" fill="#F8C98A" />
+                </symbol>
+                <symbol id="plate" viewBox="0 0 64 64">
+                    <circle cx="32" cy="32" r="24" fill="#fff" />
+                    <circle cx="32" cy="32" r="14" fill="#F8E7A6" />
+                </symbol>
+                <symbol id="cup" viewBox="0 0 64 64">
+                    <path d="M16 18h32l-4 34H20z" fill="#fff" />
+                    <path d="M18 28h28l-1 8H19z" fill="#CFE3D3" />
+                    <path d="M34 6l4 12" stroke="#1B1D1F" stroke-width="3" stroke-linecap="round" />
+                </symbol>
+            </defs>
+        </svg>
+
+        <main class="container position-relative pt-4 pb-5 mb-5">
+            <header class="d-flex flex-wrap align-items-center gap-3 mb-4">
+                <img class="logo" src="../assets/images/logo.png" alt="Lanay Restaurant" />
+                <h1 class="page-title m-0">Kitchen</h1>
+                <span
+                    id="staff-name"
+                    class="badge rounded-pill bg-white text-dark fs-6 fw-semibold ms-auto px-3 py-2"
+                    >Kitchen 1</span
+                >
+                <a class="btn btn-outline-dark btn-sm" href="login.html" id="sign-out">Sign out</a>
+            </header>
+
+            <div class="alert d-none" id="kitchen-feedback" role="status" aria-live="polite"></div>
+            <div class="row g-4 d-none" id="kitchen-board" aria-live="polite">
+                <div class="col-lg-4">
+                    <h2 class="h5 mb-3">New, 1</h2>
+
+                    <div class="card p-3 mb-3 ticket" data-secs="130">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                <b class="fs-4 d-block">Table 6</b>
+                                <span class="badge rounded-pill badge-ok px-3 py-2 mt-1 timer-label"
+                                    >On time</span
+                                >
+                            </div>
+                            <div
+                                class="ring-timer"
+                                style="
+                                    background: conic-gradient(#6e9e78 10.833333333333%, #eceae4 0);
+                                "
+                            >
+                                <div class="timer-time">02:10</div>
+                            </div>
+                        </div>
+
+                        <div class="fs-5 mb-2">
+                            2× Salmon nigiri<br />1× California maki<br />1× Chicken katsu curry<br />
+                        </div>
+
+                        <span class="badge rounded-pill badge-warn align-self-start px-3 py-2 mb-2"
+                            >No wasabi</span
+                        >
+
+                        <form method="get" action="kitchen.html">
+                            <input type="hidden" name="order_id" value="1" />
+                            <button type="submit" class="btn btn-primary btn-lg w-100">
+                                Start cooking
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <h2 class="h5 mb-3">Preparing, 2</h2>
+
+                    <div class="card p-3 mb-3 ticket" data-secs="1325">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                <b class="fs-4 d-block">Table 9</b>
+                                <span
+                                    class="badge rounded-pill badge-late px-3 py-2 mt-1 timer-label"
+                                    >Late</span
+                                >
+                            </div>
+                            <div
+                                class="ring-timer"
+                                style="background: conic-gradient(#e07a5f 100%, #eceae4 0)"
+                            >
+                                <div class="timer-time">22:05</div>
+                            </div>
+                        </div>
+
+                        <div class="fs-5 mb-2">3× Tonkotsu ramen<br />1× Gyoza<br /></div>
+
+                        <span class="badge rounded-pill badge-warn align-self-start px-3 py-2 mb-2"
+                            >Allergy</span
+                        >
+
+                        <form method="get" action="kitchen.html">
+                            <input type="hidden" name="order_id" value="2" />
+                            <button type="submit" class="btn btn-primary btn-lg w-100">
+                                Mark ready
+                            </button>
+                        </form>
+                    </div>
+                    <div class="card p-3 mb-3 ticket" data-secs="390">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                <b class="fs-4 d-block">Table 4</b>
+                                <span class="badge rounded-pill badge-ok px-3 py-2 mt-1 timer-label"
+                                    >On time</span
+                                >
+                            </div>
+                            <div
+                                class="ring-timer"
+                                style="background: conic-gradient(#6e9e78 32.5%, #eceae4 0)"
+                            >
+                                <div class="timer-time">06:30</div>
+                            </div>
+                        </div>
+
+                        <div class="fs-5 mb-2">1× California maki<br />1× Salmon nigiri<br /></div>
+
+                        <form method="get" action="kitchen.html">
+                            <input type="hidden" name="order_id" value="3" />
+                            <button type="submit" class="btn btn-primary btn-lg w-100">
+                                Mark ready
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <h2 class="h5 mb-3">Ready, 2</h2>
+
+                    <div class="card p-3 mb-3 ticket" data-secs="200">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                <b class="fs-4 d-block">Table 1</b>
+                                <span class="badge rounded-pill badge-ok px-3 py-2 mt-1 timer-label"
+                                    >On time</span
+                                >
+                            </div>
+                            <div
+                                class="ring-timer"
+                                style="
+                                    background: conic-gradient(#6e9e78 16.666666666667%, #eceae4 0);
+                                "
+                            >
+                                <div class="timer-time">03:20</div>
+                            </div>
+                        </div>
+
+                        <div class="fs-5 mb-2">2× Iced matcha<br />1× California maki<br /></div>
+
+                        <form method="get" action="kitchen.html">
+                            <input type="hidden" name="order_id" value="4" />
+                            <button type="submit" class="btn btn-primary btn-lg w-100">
+                                Mark served
+                            </button>
+                        </form>
+                    </div>
+                    <div class="card p-3 mb-3 ticket" data-secs="120">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                <b class="fs-4 d-block">Table 2</b>
+                                <span class="badge rounded-pill badge-ok px-3 py-2 mt-1 timer-label"
+                                    >On time</span
+                                >
+                            </div>
+                            <div
+                                class="ring-timer"
+                                style="background: conic-gradient(#6e9e78 10%, #eceae4 0)"
+                            >
+                                <div class="timer-time">02:00</div>
+                            </div>
+                        </div>
+
+                        <div class="fs-5 mb-2">2× Gyoza<br />1× Iced matcha<br /></div>
+
+                        <form method="get" action="kitchen.html">
+                            <input type="hidden" name="order_id" value="5" />
+                            <button type="submit" class="btn btn-primary btn-lg w-100">
+                                Mark served
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <script>
+                var csrfToken = "";
+                var loadingOrders = false;
+                var board = document.getElementById("kitchen-board");
+                var feedback = document.getElementById("kitchen-feedback");
+
+                function showKitchenFeedback(message, success) {
+                    feedback.textContent = message;
+                    feedback.className = "alert " + (success ? "alert-success" : "alert-danger");
+                }
+
+                function renderOrders(groups) {
+                    board.textContent = "";
+                    var columns = [
+                        { status: "new", title: "New" },
+                        { status: "preparing", title: "Preparing" },
+                        { status: "ready", title: "Ready" },
+                    ];
+                    columns.forEach(function (column) {
+                        var section = document.createElement("section");
+                        section.className = "col-lg-4";
+                        var heading = document.createElement("h2");
+                        heading.className = "h5 mb-3";
+                        heading.textContent = column.title + ", " + groups[column.status].length;
+                        section.appendChild(heading);
+
+                        if (groups[column.status].length === 0) {
+                            var empty = document.createElement("p");
+                            empty.className = "text-secondary";
+                            empty.textContent = "No orders.";
+                            section.appendChild(empty);
+                        }
+
+                        groups[column.status].forEach(function (order) {
+                            var card = document.createElement("article");
+                            card.className = "card p-3 mb-3";
+                            var header = document.createElement("div");
+                            header.className = "d-flex justify-content-between align-items-center mb-2";
+                            var table = document.createElement("div");
+                            var tableName = document.createElement("b");
+                            tableName.className = "fs-4 d-block";
+                            tableName.textContent = "Table " + order.tableNumber;
+                            var orderLabel = document.createElement("span");
+                            orderLabel.className = "text-secondary small";
+                            orderLabel.textContent = "Order #" + order.id + " · " + order.guests + " guests";
+                            table.appendChild(tableName);
+                            table.appendChild(orderLabel);
+                            var status = document.createElement("span");
+                            status.className =
+                                "badge rounded-pill px-3 py-2 " +
+                                (column.status === "ready" ? "badge-ok" : "badge-warn");
+                            status.textContent = column.title;
+                            header.appendChild(table);
+                            header.appendChild(status);
+                            card.appendChild(header);
+
+                            var lines = document.createElement("div");
+                            lines.className = "fs-5 mb-2";
+                            order.items.forEach(function (item) {
+                                var line = document.createElement("div");
+                                line.textContent = item.quantity + "× " + item.name;
+                                lines.appendChild(line);
+                            });
+                            card.appendChild(lines);
+
+                            if (order.kitchen_note) {
+                                var note = document.createElement("span");
+                                note.className =
+                                    "badge rounded-pill badge-warn align-self-start px-3 py-2 mb-2";
+                                note.textContent = order.kitchen_note;
+                                card.appendChild(note);
+                            }
+
+                            var action = document.createElement("button");
+                            action.type = "button";
+                            action.className = "btn btn-primary btn-lg w-100";
+                            action.textContent =
+                                column.status === "new"
+                                    ? "Start cooking"
+                                    : column.status === "preparing"
+                                      ? "Mark ready"
+                                      : "Waiting for waiter";
+                            action.disabled = column.status === "ready";
+                            if (!action.disabled) {
+                                action.addEventListener("click", function () {
+                                    updateOrder(order.id, column.status === "new" ? "start" : "ready");
+                                });
+                            }
+                            card.appendChild(action);
+                            section.appendChild(card);
+                        });
+                        board.appendChild(section);
+                    });
+                    board.classList.remove("d-none");
+                }
+
+                async function loadOrders() {
+                    if (loadingOrders) {
+                        return;
+                    }
+                    loadingOrders = true;
+                    try {
+                        var sessionResponse = await fetch("../api/auth/session.php");
+                        if (sessionResponse.status === 401) {
+                            window.location.replace("login.html");
+                            return;
+                        }
+                        var session = await sessionResponse.json();
+                        if (!sessionResponse.ok) {
+                            throw new Error(session.error || "Could not verify your session.");
+                        }
+                        if (session.staff.role !== "kitchen" && session.staff.role !== "owner") {
+                            throw new Error("Only kitchen staff can access kitchen tickets.");
+                        }
+                        csrfToken = session.csrfToken;
+                        document.getElementById("staff-name").textContent = session.staff.name;
+
+                        var groups = { new: [], preparing: [], ready: [] };
+                        for (var status of Object.keys(groups)) {
+                            var response = await fetch("../api/orders.php?status=" + status);
+                            var result = await response.json();
+                            if (!response.ok) {
+                                throw new Error(result.error || "Could not load kitchen tickets.");
+                            }
+                            groups[status] = result.orders;
+                        }
+                        renderOrders(groups);
+                        feedback.classList.add("d-none");
+                    } catch (error) {
+                        showKitchenFeedback(error.message, false);
+                        board.classList.remove("d-none");
+                    } finally {
+                        loadingOrders = false;
+                    }
+                }
+
+                async function updateOrder(orderId, action) {
+                    try {
+                        var response = await fetch("../api/orders/status.php", {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "X-CSRF-Token": csrfToken,
+                            },
+                            body: JSON.stringify({ orderId: orderId, action: action }),
+                        });
+                        var result = await response.json();
+                        if (!response.ok) {
+                            throw new Error(result.error || "Order could not be updated.");
+                        }
+                        showKitchenFeedback("Order #" + orderId + " updated.", true);
+                        await loadOrders();
+                    } catch (error) {
+                        showKitchenFeedback(error.message, false);
+                    }
+                }
+
+                document.getElementById("sign-out").addEventListener("click", async function (event) {
+                    event.preventDefault();
+                    try {
+                        var response = await fetch("../api/auth/logout.php", {
+                            method: "POST",
+                            headers: { "X-CSRF-Token": csrfToken },
+                        });
+                        if (!response.ok) {
+                            throw new Error("Sign out failed. Refresh and try again.");
+                        }
+                        window.location.href = "login.html";
+                    } catch (error) {
+                        showKitchenFeedback(error.message, false);
+                    }
+                });
+
+                loadOrders();
+                window.setInterval(loadOrders, 15000);
+            </script>
+        </main>
+
+        <nav class="tabs d-print-none">
+            <a class="tab active" href="kitchen.html">Kitchen</a>
+            <a class="tab" href="menu.html">Menu</a>
+        </nav>
+
+        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    </body>
+</html>
