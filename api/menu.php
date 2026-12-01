@@ -66,12 +66,63 @@ if ($action === 'archive') {
         json_response(['error' => 'A valid item ID is required.'], 422);
     }
 
-    $archive = $db->prepare(
-        'UPDATE menu_items SET is_active = 0 WHERE menu_item_id = ? AND is_active = 1'
-    );
-    $archive->execute([$id]);
-    if ($archive->rowCount() !== 1) {
-        json_response(['error' => 'Menu item was not found or is already archived.'], 404);
+    try {
+        $db->beginTransaction();
+        $find = $db->prepare(
+            'SELECT name FROM menu_items WHERE menu_item_id = ? AND is_active = 1 FOR UPDATE'
+        );
+        $find->execute([$id]);
+        $name = $find->fetchColumn();
+        if ($name === false) {
+            $db->rollBack();
+            json_response(['error' => 'Menu item was not found or is already archived.'], 404);
+        }
+        $db->prepare('UPDATE menu_items SET is_active = 0 WHERE menu_item_id = ?')->execute([$id]);
+        require_once __DIR__ . '/audit_helpers.php';
+        record_audit_event($db, current_staff()['id'], 'menu.archive', 'menu_item', (int) $id, [
+            'name' => $name,
+        ]);
+        $db->commit();
+    } catch (PDOException $error) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        error_log('Lanay menu archive failed: ' . $error->getMessage());
+        json_response(['error' => 'Menu item could not be archived. Please try again.'], 500);
+    }
+
+    json_response(['ok' => true]);
+}
+
+if ($action === 'restore') {
+    $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT);
+    if (!$id) {
+        json_response(['error' => 'A valid item ID is required.'], 422);
+    }
+
+    try {
+        $db->beginTransaction();
+        $find = $db->prepare(
+            'SELECT name FROM menu_items WHERE menu_item_id = ? AND is_active = 0 FOR UPDATE'
+        );
+        $find->execute([$id]);
+        $name = $find->fetchColumn();
+        if ($name === false) {
+            $db->rollBack();
+            json_response(['error' => 'Archived menu item was not found.'], 404);
+        }
+        $db->prepare('UPDATE menu_items SET is_active = 1 WHERE menu_item_id = ?')->execute([$id]);
+        require_once __DIR__ . '/audit_helpers.php';
+        record_audit_event($db, current_staff()['id'], 'menu.restore', 'menu_item', (int) $id, [
+            'name' => $name,
+        ]);
+        $db->commit();
+    } catch (PDOException $error) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        error_log('Lanay menu restore failed: ' . $error->getMessage());
+        json_response(['error' => 'Menu item could not be restored. Please try again.'], 500);
     }
 
     json_response(['ok' => true]);

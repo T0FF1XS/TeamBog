@@ -2,24 +2,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
-
-function payment_amount_cents(mixed $value): ?int
-{
-    if (!is_string($value) && !is_int($value) && !is_float($value)) {
-        return null;
-    }
-    $value = (string) $value;
-    if (!preg_match('/^(?:0|[1-9][0-9]{0,7})(?:\.[0-9]{1,2})?$/D', $value)) {
-        return null;
-    }
-    [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '0');
-    return (int) $whole * 100 + (int) str_pad($fraction, 2, '0');
-}
-
-function payment_decimal(int $cents): string
-{
-    return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
-}
+require_once __DIR__ . '/payment_helpers.php';
+require_once __DIR__ . '/audit_helpers.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
 if (!in_array($method, ['GET', 'POST'], true)) {
@@ -39,10 +23,14 @@ if ($method === 'GET') {
     $query = $db->prepare(
         'SELECT p.payment_id, p.order_id, p.method, p.amount, p.amount_received,
                 p.change_given, p.reference, p.created_at, o.status, o.guest_count,
-                t.table_number, s.display_name AS cashier
+                t.table_number, COALESCE(f.fulfillment_type, \'dine_in\') AS fulfillment_type,
+                f.delivery_address, f.delivery_fee, d.amount AS discount_amount,
+                d.reason AS discount_reason, s.display_name AS cashier
          FROM payments p
          JOIN orders o ON o.order_id = p.order_id
-         JOIN dining_tables t ON t.table_id = o.table_id
+         LEFT JOIN dining_tables t ON t.table_id = o.table_id
+         LEFT JOIN order_fulfillment f ON f.order_id = o.order_id
+         LEFT JOIN order_discounts d ON d.order_id = o.order_id
          LEFT JOIN staff s ON s.staff_id = p.received_by
          WHERE p.order_id = ?'
     );
@@ -69,7 +57,12 @@ if ($method === 'GET') {
         'id' => (int) $payment['payment_id'],
         'orderId' => (int) $payment['order_id'],
         'orderStatus' => $payment['status'],
-        'tableNumber' => (int) $payment['table_number'],
+        'tableNumber' => $payment['table_number'] === null ? null : (int) $payment['table_number'],
+        'fulfillmentType' => $payment['fulfillment_type'],
+        'deliveryAddress' => $payment['delivery_address'] ?? '',
+        'deliveryFee' => $payment['delivery_fee'] ?? '0.00',
+        'discountAmount' => $payment['discount_amount'] ?? '0.00',
+        'discountReason' => $payment['discount_reason'] ?? '',
         'guests' => (int) $payment['guest_count'],
         'method' => $payment['method'],
         'amount' => $payment['amount'],
@@ -96,8 +89,27 @@ $reference = trim($reference);
 
 $db->beginTransaction();
 try {
+    if (!acquire_cash_day_lock($db)) {
+        $db->rollBack();
+        json_response(['error' => 'Cash activity is busy. Wait a moment and retry the payment.'], 503);
+    }
+    if ($paymentMethod === 'cash' && $staff['role'] === 'cashier') {
+        $shiftQuery = $db->prepare(
+            'SELECT shift_id FROM cashier_shifts
+             WHERE staff_id = ? AND closed_at IS NULL
+             ORDER BY shift_id DESC LIMIT 1 FOR UPDATE'
+        );
+        $shiftQuery->execute([$staff['id']]);
+        if ($shiftQuery->fetchColumn() === false) {
+            $db->rollBack();
+            release_cash_day_lock($db);
+            json_response(['error' => 'Open a cashier shift before recording cash payments.'], 409);
+        }
+    }
     $orderQuery = $db->prepare(
-        'SELECT order_id, table_id, status, total FROM orders WHERE order_id = ? FOR UPDATE'
+        'SELECT o.order_id, o.table_id, o.status, o.total, d.amount AS discount_amount
+         FROM orders o LEFT JOIN order_discounts d ON d.order_id = o.order_id
+         WHERE o.order_id = ? FOR UPDATE'
     );
     $orderQuery->execute([$orderId]);
     $order = $orderQuery->fetch();
@@ -109,9 +121,19 @@ try {
         $db->rollBack();
         json_response(['error' => 'Only served orders can be paid.'], 409);
     }
+    if ($db->query('SELECT 1 FROM cash_closeouts WHERE close_date = CURRENT_DATE()')->fetchColumn()) {
+        $db->rollBack();
+        json_response(['error' => 'Today has already been closed. New payments are disabled until the next business day.'], 409);
+    }
 
-    $totalCents = payment_amount_cents((string) $order['total']);
-    if ($totalCents === null || $totalCents <= 0) {
+    $orderTotalCents = payment_amount_cents((string) $order['total']);
+    $discountCents = $order['discount_amount'] === null
+        ? 0
+        : payment_amount_cents((string) $order['discount_amount']);
+    $totalCents = $orderTotalCents === null || $discountCents === null
+        ? null
+        : payment_net_due($orderTotalCents, $discountCents);
+    if ($totalCents === null) {
         $db->rollBack();
         json_response(['error' => 'Order total is invalid. Ask an owner to review this order.'], 409);
     }
@@ -141,26 +163,38 @@ try {
     ]);
     $paymentId = (int) $db->lastInsertId();
     $db->prepare("UPDATE orders SET status = 'paid' WHERE order_id = ?")->execute([$orderId]);
+    record_audit_event($db, $staff['id'], 'payment.record', 'payment', $paymentId, [
+        'orderId' => $orderId,
+        'method' => $paymentMethod,
+        'amount' => payment_decimal($totalCents),
+        'amountReceived' => payment_decimal($receivedCents),
+        'change' => payment_decimal($receivedCents - $totalCents),
+        'discountAmount' => payment_decimal($discountCents),
+    ]);
 
-    $tableId = (int) $order['table_id'];
-    $activeQuery = $db->prepare(
-        "SELECT
-            SUM(status IN ('new', 'preparing', 'ready')) AS ordering_count,
-            SUM(status = 'served') AS eating_count
-         FROM orders WHERE table_id = ?"
-    );
-    $activeQuery->execute([$tableId]);
-    $counts = $activeQuery->fetch();
-    $tableStatus = (int) ($counts['ordering_count'] ?? 0) > 0
-        ? 'ordering'
-        : ((int) ($counts['eating_count'] ?? 0) > 0 ? 'eating' : 'free');
-    $db->prepare('UPDATE dining_tables SET status = ? WHERE table_id = ?')
-        ->execute([$tableStatus, $tableId]);
+    if ($order['table_id'] !== null) {
+        $tableId = (int) $order['table_id'];
+        $activeQuery = $db->prepare(
+            "SELECT
+                SUM(status IN ('new', 'preparing', 'ready')) AS ordering_count,
+                SUM(status = 'served') AS eating_count
+             FROM orders WHERE table_id = ?"
+        );
+        $activeQuery->execute([$tableId]);
+        $counts = $activeQuery->fetch();
+        $tableStatus = (int) ($counts['ordering_count'] ?? 0) > 0
+            ? 'ordering'
+            : ((int) ($counts['eating_count'] ?? 0) > 0 ? 'eating' : 'free');
+        $db->prepare('UPDATE dining_tables SET status = ? WHERE table_id = ?')
+            ->execute([$tableStatus, $tableId]);
+    }
     $db->commit();
+    release_cash_day_lock($db);
 } catch (PDOException $error) {
     if ($db->inTransaction()) {
         $db->rollBack();
     }
+    release_cash_day_lock($db);
     if ($error->getCode() === '23000') {
         json_response(['error' => 'This order already has a recorded payment.'], 409);
     }

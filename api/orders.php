@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/inventory_helpers.php';
+require_once __DIR__ . '/audit_helpers.php';
+require_once __DIR__ . '/payment_helpers.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     require_roles(['waiter', 'kitchen', 'cashier', 'owner']);
@@ -16,18 +18,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if ($status === null) {
         $query = $db->query(
             "SELECT o.order_id, t.table_number, o.guest_count, o.status, o.source,
+                    COALESCE(f.fulfillment_type, 'dine_in') AS fulfillment_type,
+                    f.delivery_address, f.delivery_fee, f.delivery_status,
+                    d.amount AS discount_amount, d.reason AS discount_reason,
                     o.kitchen_note, o.total, o.created_at, s.display_name AS created_by
              FROM orders o
-             JOIN dining_tables t ON t.table_id = o.table_id
+             LEFT JOIN dining_tables t ON t.table_id = o.table_id
+             LEFT JOIN order_fulfillment f ON f.order_id = o.order_id
+             LEFT JOIN order_discounts d ON d.order_id = o.order_id
              LEFT JOIN staff s ON s.staff_id = o.created_by
              ORDER BY o.created_at DESC LIMIT 100"
         );
     } else {
         $query = $db->prepare(
             "SELECT o.order_id, t.table_number, o.guest_count, o.status, o.source,
+                    COALESCE(f.fulfillment_type, 'dine_in') AS fulfillment_type,
+                    f.delivery_address, f.delivery_fee, f.delivery_status,
+                    d.amount AS discount_amount, d.reason AS discount_reason,
                     o.kitchen_note, o.total, o.created_at, s.display_name AS created_by
              FROM orders o
-             JOIN dining_tables t ON t.table_id = o.table_id
+             LEFT JOIN dining_tables t ON t.table_id = o.table_id
+             LEFT JOIN order_fulfillment f ON f.order_id = o.order_id
+             LEFT JOIN order_discounts d ON d.order_id = o.order_id
              LEFT JOIN staff s ON s.staff_id = o.created_by
              WHERE o.status = ?
              ORDER BY o.created_at ASC LIMIT 100"
@@ -55,10 +67,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
         foreach ($orders as &$order) {
             $order['id'] = (int) $order['order_id'];
-            $order['tableNumber'] = (int) $order['table_number'];
+            $order['tableNumber'] = $order['table_number'] === null ? null : (int) $order['table_number'];
             $order['guests'] = (int) $order['guest_count'];
+            $order['fulfillmentType'] = $order['fulfillment_type'];
+            $order['deliveryAddress'] = $order['delivery_address'] ?? '';
+            $order['deliveryFee'] = $order['delivery_fee'] ?? '0.00';
+            $order['deliveryStatus'] = $order['delivery_status'] ?? null;
+            $order['discountAmount'] = $order['discount_amount'] ?? '0.00';
+            $order['discountReason'] = $order['discount_reason'] ?? '';
             $order['items'] = $itemsByOrder[(int) $order['order_id']] ?? [];
-            unset($order['order_id'], $order['table_number'], $order['guest_count']);
+            unset(
+                $order['order_id'],
+                $order['table_number'],
+                $order['guest_count'],
+                $order['fulfillment_type'],
+                $order['delivery_address'],
+                $order['delivery_fee'],
+                $order['delivery_status'],
+                $order['discount_amount'],
+                $order['discount_reason']
+            );
         }
         unset($order);
     }
@@ -73,6 +101,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $input = request_json();
 $isCustomerOrder = array_key_exists('tableToken', $input);
+$fulfillmentType = $input['fulfillmentType'] ?? 'dine_in';
+if (!is_string($fulfillmentType) || !in_array($fulfillmentType, ['dine_in', 'takeout', 'delivery'], true)
+    || ($isCustomerOrder && $fulfillmentType !== 'dine_in')) {
+    json_response(['error' => 'Choose a valid order type.'], 422);
+}
 $staff = null;
 $tableNumber = null;
 if ($isCustomerOrder) {
@@ -85,11 +118,18 @@ if ($isCustomerOrder) {
     require_csrf();
     $tableNumber = filter_var($input['tableNumber'] ?? null, FILTER_VALIDATE_INT);
 }
-$guestCount = filter_var($input['guestCount'] ?? null, FILTER_VALIDATE_INT);
+$guestCount = filter_var($input['guestCount'] ?? ($fulfillmentType === 'dine_in' ? null : 1), FILTER_VALIDATE_INT);
 $note = $input['note'] ?? '';
 $requestedItems = $input['items'] ?? null;
+$deliveryAddress = $input['deliveryAddress'] ?? '';
+$deliveryFeeCents = $fulfillmentType === 'delivery'
+    ? payment_amount_cents($input['deliveryFee'] ?? '0')
+    : 0;
 
-if ((!$isCustomerOrder && (!$tableNumber || $tableNumber > 99))
+if (($fulfillmentType === 'dine_in' && !$isCustomerOrder && (!$tableNumber || $tableNumber > 99))
+    || ($fulfillmentType === 'delivery' && $deliveryFeeCents === null)
+    || ($fulfillmentType === 'delivery'
+        && (!is_string($deliveryAddress) || trim($deliveryAddress) === '' || !preg_match('/^.{1,255}$/us', trim($deliveryAddress))))
     || !$guestCount || $guestCount > 99
     || !is_string($note) || !preg_match('/^.{0,500}$/us', $note)
     || !is_array($requestedItems) || count($requestedItems) < 1 || count($requestedItems) > 50) {
@@ -116,21 +156,24 @@ $maxTotalCents = 9999999999;
 $db = lanay_db();
 try {
     $db->beginTransaction();
-    $tableQuery = $isCustomerOrder
-        ? $db->prepare('SELECT table_id, table_number, seats FROM dining_tables WHERE qr_token = ? FOR UPDATE')
-        : $db->prepare('SELECT table_id, table_number, seats FROM dining_tables WHERE table_number = ? FOR UPDATE');
-    $tableQuery->execute([$isCustomerOrder ? $tableToken : $tableNumber]);
-    $table = $tableQuery->fetch();
-    if (!$table) {
-        $db->rollBack();
-        json_response(['error' => 'Table was not found.'], 404);
+    $table = null;
+    if ($fulfillmentType === 'dine_in') {
+        $tableQuery = $isCustomerOrder
+            ? $db->prepare('SELECT table_id, table_number, seats FROM dining_tables WHERE qr_token = ? FOR UPDATE')
+            : $db->prepare('SELECT table_id, table_number, seats FROM dining_tables WHERE table_number = ? FOR UPDATE');
+        $tableQuery->execute([$isCustomerOrder ? $tableToken : $tableNumber]);
+        $table = $tableQuery->fetch();
+        if (!$table) {
+            $db->rollBack();
+            json_response(['error' => 'Table was not found.'], 404);
+        }
+        if ($guestCount > (int) $table['seats']) {
+            $db->rollBack();
+            json_response(['error' => 'Guest count exceeds this table’s capacity.'], 422);
+        }
     }
-    if ($guestCount > (int) $table['seats']) {
-        $db->rollBack();
-        json_response(['error' => 'Guest count exceeds this table’s capacity.'], 422);
-    }
-    $tableId = (int) $table['table_id'];
-    $tableNumber = (int) $table['table_number'];
+    $tableId = $table === null ? null : (int) $table['table_id'];
+    $tableNumber = $table === null ? null : (int) $table['table_number'];
 
     $itemIds = array_keys($quantities);
     $placeholders = implode(',', array_fill(0, count($itemIds), '?'));
@@ -148,6 +191,30 @@ try {
     if (count($menuItems) !== count($quantities)) {
         $db->rollBack();
         json_response(['error' => 'One or more menu items are no longer available. Refresh the menu.'], 409);
+    }
+
+    $recipeCoverage = $db->prepare(
+        "SELECT r.menu_item_id, COUNT(*) AS ingredient_count,
+                SUM(i.is_active = 1 AND r.quantity_per_portion > 0) AS valid_count
+         FROM menu_item_ingredients r
+         JOIN ingredients i ON i.ingredient_id = r.ingredient_id
+         WHERE r.menu_item_id IN ({$placeholders})
+         GROUP BY r.menu_item_id"
+    );
+    $recipeCoverage->execute($itemIds);
+    $coveredItems = [];
+    foreach ($recipeCoverage->fetchAll() as $coverage) {
+        $coveredItems[(int) $coverage['menu_item_id']] =
+            (int) $coverage['ingredient_count'] > 0
+            && (int) $coverage['ingredient_count'] === (int) $coverage['valid_count'];
+    }
+    foreach ($quantities as $itemId => $_quantity) {
+        if (!($coveredItems[$itemId] ?? false)) {
+            $db->rollBack();
+            json_response([
+                'error' => $menuItems[$itemId]['name'] . ' is unavailable until an owner completes its recipe.',
+            ], 409);
+        }
     }
 
     $ingredientRequirements = [];
@@ -183,7 +250,7 @@ try {
         }
     }
 
-    $totalCents = 0;
+    $totalCents = $fulfillmentType === 'delivery' ? (int) $deliveryFeeCents : 0;
     foreach ($quantities as $itemId => $quantity) {
         $item = $menuItems[$itemId];
         if (!(bool) $item['is_available']
@@ -218,6 +285,19 @@ try {
         $total,
     ]);
     $orderId = (int) $db->lastInsertId();
+    if ($fulfillmentType !== 'dine_in') {
+        $fulfillment = $db->prepare(
+            'INSERT INTO order_fulfillment
+                (order_id, fulfillment_type, delivery_address, delivery_fee)
+             VALUES (?, ?, ?, ?)'
+        );
+        $fulfillment->execute([
+            $orderId,
+            $fulfillmentType,
+            $fulfillmentType === 'delivery' ? trim($deliveryAddress) : '',
+            payment_decimal((int) $deliveryFeeCents),
+        ]);
+    }
 
     $insertLine = $db->prepare(
         'INSERT INTO order_items (order_id, menu_item_id, item_name, unit_price, quantity)
@@ -263,8 +343,17 @@ try {
             '-' . $amount,
             'Order #' . $orderId,
         ]);
+        record_audit_event($db, $staff['id'] ?? null, 'stock.order_deduction', 'ingredient', (int) $ingredientId, [
+            'orderId' => $orderId,
+            'quantityChange' => '-' . $amount,
+            'resultingStock' => inventory_decimal(
+                inventory_milli($ingredient['stock']) - $ingredient['required']
+            ),
+        ]);
     }
-    $db->prepare("UPDATE dining_tables SET status = 'ordering' WHERE table_id = ?")->execute([$tableId]);
+    if ($tableId !== null) {
+        $db->prepare("UPDATE dining_tables SET status = 'ordering' WHERE table_id = ?")->execute([$tableId]);
+    }
     $db->commit();
 } catch (PDOException $error) {
     if ($db->inTransaction()) {
@@ -277,6 +366,9 @@ try {
 json_response([
     'id' => $orderId,
     'tableNumber' => $tableNumber,
+    'fulfillmentType' => $fulfillmentType,
+    'deliveryAddress' => $fulfillmentType === 'delivery' ? trim($deliveryAddress) : '',
+    'deliveryFee' => payment_decimal((int) $deliveryFeeCents),
     'status' => 'new',
     'total' => $total,
     'trackingToken' => $trackingToken,

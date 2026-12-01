@@ -16,10 +16,13 @@ const parseDate = (value) => new Date(String(value).replace(' ', 'T')).getTime()
 const M = (id) => MENU.find((m) => m.id == id);
 const linePrice = ([id, , price]) => Number(price ?? M(id)?.p ?? 0);
 const sum = (order) => {
+  if (!Array.isArray(order) && order.total !== undefined) return Number(order.total);
   const items = Array.isArray(order) ? order : order.it;
   return items.reduce((total, item) => total + linePrice(item) * item[1], 0);
 };
-const lines = (o) => o.it.map(([i, q]) => q + '× ' + esc(M(i)?.n || 'Menu item')).join(', ');
+const locationLabel = (order) =>
+  order.tb ? `Table ${order.tb}` : order.fulfillmentType === 'delivery' ? 'Delivery' : 'Takeout';
+const lines = (o) => o.it.map(([i, q, , name]) => q + '× ' + esc(name || M(i)?.n || 'Menu item')).join(', ');
 const live = () => S.orders.filter((o) => o.st != 'paid' && o.st != 'cancelled');
 const lg = (t) => T.log.unshift([clock(), R[me].n, t]);
 const chip = (t, c) => `<span class="chip ${c || ''}">${esc(t)}</span>`;
@@ -87,7 +90,9 @@ const shell = (anim) => {
     ),
     page = `<div class="page ${anim ? 'in' : ''}">${V[me + '.' + scr]()}</div>`;
   const al = alerts().length;
-  return `<div class="shell"><aside class="side"><img class="brand-s" src="${LOGO}" alt="Lanay Restaurant">${nav}<button class="nav" style="margin-top:auto" data-a="out"><b>${ico('log-out')}</b><span>Sign out</span></button></aside><main class="main"><header class="top"><img class="brand-t" src="${LOGO}" alt=""><h1>${r.nav.find((n) => n[0] == scr)[1]}</h1>${chip(r.n)}<button class="btn g ${al ? 'ping' : ''}" data-a="bell">${ico('bell')} ${al || ''}</button></header>${page}</main></div>`;
+  const status = S.connection || { state: 'checking' };
+  const connection = `<div class="connection ${status.state === 'error' ? 'error' : 'ok'}" role="status"><span>${status.state === 'error' ? 'Connection issue' : status.state === 'connected' ? 'API + database connected' : 'Checking connection'}</span>${status.updatedAt ? `<small>Last refresh ${esc(status.updatedAt)}</small>` : ''}${status.state === 'error' ? `<button class="btn g" data-a="retrySync">Retry</button>` : ''}</div>`;
+  return `<div class="shell"><aside class="side"><img class="brand-s" src="${LOGO}" alt="Lanay Restaurant">${nav}<button class="nav" style="margin-top:auto" data-a="out"><b>${ico('log-out')}</b><span>Sign out</span></button></aside><main class="main"><header class="top"><img class="brand-t" src="${LOGO}" alt=""><h1>${r.nav.find((n) => n[0] == scr)[1]}</h1>${connection}${chip(r.n)}<button class="btn g ${al ? 'ping' : ''}" data-a="bell" aria-label="Alerts">${ico('bell')} ${al || ''}</button></header>${page}</main></div>`;
 };
 const login = (anim) => {
   const r = R[ROLE];
@@ -95,7 +100,15 @@ const login = (anim) => {
 };
 let me = null,
   scr = '',
-  U = {};
+  U = {},
+  refreshTimer = null;
+function setConnectionError(message) {
+  S.connection = { state: 'error', message, updatedAt: S.connection?.updatedAt || '' };
+  if (me && !$('.mask')) draw();
+}
+window.addEventListener('lanay:connection-error', (event) => {
+  setConnectionError(event.detail?.message || 'The API or database is unavailable.');
+});
 function render(a) {
   draw(a);
 }
@@ -112,19 +125,20 @@ function menuRecord(item) {
     e: menuIcon(item.category),
     d: '',
     on: item.available ? 1 : 0,
+    configuredAvailable: Boolean(item.isAvailable),
+    recipeConfigured: Boolean(item.recipeConfigured),
     portionsLeft: item.portionsLeft,
   };
 }
 function menuLine(name, price) {
   let item = MENU.find((candidate) => candidate.n === name);
   if (!item) {
-    const id = Math.max(0, ...MENU.map((candidate) => candidate.id)) + 1;
-    item = { id, n: name, p: Number(price), c: 'Other', e: 'utensils', on: 0 };
-    MENU.push(item);
+    item = { id: 0, n: name, p: Number(price), c: 'Other', e: 'utensils', on: 0 };
   }
   return item;
 }
-async function loadBackendState() {
+async function loadBackendState(retryOwnerFeatures = false) {
+  S.featureErrors = S.featureErrors || {};
   const [menuResult, orderResult] = await Promise.all([
     Backend.request('menu.php'),
     Backend.request('orders.php'),
@@ -134,18 +148,39 @@ async function loadBackendState() {
   CATS.splice(0, CATS.length, ...new Set(menu.map((item) => item.c)));
   S.orders = orderResult.orders.map((order) => ({
     id: Number(order.id),
-    tb: Number(order.tableNumber),
+    tb: order.tableNumber === null ? 0 : Number(order.tableNumber),
+    fulfillmentType: order.fulfillmentType || 'dine_in',
+    deliveryAddress: order.deliveryAddress || '',
+    deliveryFee: Number(order.deliveryFee || 0),
+    deliveryStatus: order.deliveryStatus || '',
+    discountAmount: Number(order.discountAmount || 0),
+    discountReason: order.discountReason || '',
     guests: Number(order.guests),
     st: order.status,
     t: parseDate(order.created_at),
     total: Number(order.total),
     it: order.items.map((line) => {
       const item = menuLine(line.name, line.price);
-      return [item.id, Number(line.quantity), Number(line.price)];
+      return [item.id, Number(line.quantity), Number(line.price), line.name];
     }),
   }));
   S.bill = [];
   S.calls = [];
+  if (['waiter', 'cashier', 'owner'].includes(ROLE)) {
+    try {
+      const requestResult = await Backend.request('service-requests.php');
+      S.calls = requestResult.requests.map((request) => ({
+        id: request.id,
+        tb: request.tableNumber,
+        type: request.type,
+        w: request.type === 'bill' ? 'requested the bill' : 'called for a waiter',
+        createdAt: request.createdAt,
+      }));
+      delete S.featureErrors.serviceRequests;
+    } catch (error) {
+      S.featureErrors.serviceRequests = error.message;
+    }
+  }
 
   if (['waiter', 'cashier', 'owner'].includes(ROLE)) {
     const { tables } = await Backend.request('tables.php');
@@ -154,10 +189,30 @@ async function loadBackendState() {
   }
 
   if (ROLE === 'owner') {
-    const [inventory, staff, qr] = await Promise.all([
+    const ownerFeature = async (key, endpoint, fallback) => {
+      if (!retryOwnerFeatures && S.featureErrors[key]) return fallback;
+      try {
+        const result = await Backend.request(endpoint);
+        delete S.featureErrors[key];
+        return result;
+      } catch (error) {
+        S.featureErrors[key] = error.message;
+        return fallback;
+      }
+    };
+    const [inventory, staff, qr, dashboard, audit, health, deliveries, discounts, feedback, shiftData, catering, menuData] = await Promise.all([
       Backend.request('inventory.php'),
       Backend.request('staff.php'),
       Backend.request('table-qr.php'),
+      ownerFeature('dashboard', 'owner-dashboard.php', {}),
+      ownerFeature('audit', 'audit.php', { events: [] }),
+      ownerFeature('health', 'health.php', { database: 'error' }),
+      ownerFeature('delivery', 'delivery.php', { orders: [] }),
+      ownerFeature('discounts', 'discounts.php', { orders: [], history: [] }),
+      ownerFeature('feedback', 'customer-feedback.php', { feedback: [] }),
+      ownerFeature('shifts', 'cashier-shifts.php', { shifts: [] }),
+      ownerFeature('catering', 'catering.php', { bookings: [] }),
+      Backend.request('menu.php?archived=1'),
     ]);
     T.stock = inventory.ingredients
       .filter((ingredient) => ingredient.active)
@@ -168,6 +223,7 @@ async function loadBackendState() {
         Number(ingredient.lowStockThreshold),
         ingredient.id,
       ]);
+    S.inventory = inventory;
     T.staff = staff.staff.map((account) => [
       account.name,
       account.role,
@@ -175,11 +231,27 @@ async function loadBackendState() {
       account.id,
     ]);
     S.qrTables = qr.tables;
+    S.dashboard = dashboard;
+    S.audit = audit.events;
+    S.health = health;
+    S.deliveries = deliveries.orders;
+    S.discountOrders = discounts.orders;
+    S.discountHistory = discounts.history || [];
+    S.feedback = feedback.feedback;
+    S.shiftData = shiftData;
+    S.catering = catering.bookings;
+    S.archivedMenu = menuData.items.filter((item) => !item.active);
   }
+  if (ROLE === 'cashier') S.shiftData = await Backend.request('cashier-shifts.php');
+  if (ROLE !== 'owner') S.health = await Backend.request('health.php');
+  S.connection = {
+    state: S.health?.database === 'connected' ? 'connected' : 'error',
+    updatedAt: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+  };
 }
 function showStartupError(error) {
   const message = esc(error.message || 'The app could not load its data.');
-  $('#app').innerHTML = `<div class="login"><img class="brand" src="${LOGO}" alt="Lanay Restaurant"><h2>Unable to connect</h2><p class="mut">${message}</p><p class="mut">Check Apache, MySQL, and the database configuration, then reload.</p><a class="btn g" href="index.html">Back to roles</a></div>`;
+  $('#app').innerHTML = `<div class="login"><img class="brand" src="${LOGO}" alt="Lanay Restaurant"><h2>Unable to connect</h2><p class="mut" role="alert">${message}</p><p class="mut">Check Apache, MySQL, and the database configuration, then retry.</p><button class="btn" data-a="retryBoot">Retry connection</button><a class="btn g" href="index.html">Back to roles</a></div>`;
 }
 async function boot() {
   try {
@@ -202,12 +274,14 @@ async function boot() {
     await loadBackendState();
     scr = R[me].nav[0][0];
     render(1);
-    setInterval(async () => {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(async () => {
       if (document.hidden || $('.mask') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
       try {
         await loadBackendState();
         draw();
       } catch (error) {
+        setConnectionError(error.message);
         if (error.status === 401) {
           location.replace('index.html');
           return;
@@ -290,10 +364,44 @@ const A_COMMON = {
   },
   bell: () => {
     const a = alerts();
+    const requestMessages = new Set(S.calls.map((call) => `Table ${call.tb}: ${call.w}`));
+    const otherAlerts = a.filter((message) => !requestMessages.has(message));
     modal(
-      `<h3>Alerts</h3><div class="col" style="margin-top:12px">${a.length ? L(a, (x) => `<div class="card">${x}</div>`) : '<p class="mut">Nothing needs attention.</p>'}${me == 'waiter' && S.calls.length ? '<button class="btn g" data-a="clr">Clear table calls</button>' : ''}</div>`
+      `<h3>Alerts</h3><div class="col" style="margin-top:12px">${otherAlerts.length ? L(otherAlerts, (x) => `<div class="card">${esc(x)}</div>`) : ''}${S.calls.length ? L(S.calls, (call) => `<div class="card row sp"><span>Table ${call.tb}: ${esc(call.w)}</span><button class="btn g" data-a="resolveRequest" data-v="${call.id}">Mark handled</button></div>`) : otherAlerts.length ? '' : '<p class="mut">Nothing needs attention.</p>'}</div>`
     );
   },
+  resolveRequest: async (id) => {
+    try {
+      await Backend.request('service-requests.php', {
+        method: 'POST',
+        body: { action: 'resolve', requestId: Number(id) },
+      });
+      await loadBackendState();
+      shut();
+      render();
+      toast('Request marked handled.');
+    } catch (error) {
+      toast(error.message);
+    }
+  },
+  retrySync: async () => {
+    try {
+      await loadBackendState(true);
+      render();
+    } catch (error) {
+      setConnectionError(error.message);
+      toast(error.message);
+    }
+  },
+  retryOwnerData: async () => {
+    try {
+      await loadBackendState(true);
+      render();
+    } catch (error) {
+      toast(error.message);
+    }
+  },
+  retryBoot: () => boot(),
   out: async () => {
     try {
       await Backend.logout();

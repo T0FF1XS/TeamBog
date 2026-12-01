@@ -14,7 +14,7 @@ const R = {
 const alerts = () =>
   live()
     .filter((o) => o.st == 'new')
-    .map((o) => `New order #${o.id} for table ${o.tb}`);
+    .map((o) => `New order #${o.id} for ${locationLabel(o)}`);
 const V = {
   'kitchen.tickets': () => {
     const os = live().filter((o) => o.st != 'served'),
@@ -32,7 +32,7 @@ const V = {
         ['ready', 'Ready (' + ct('ready') + ')'],
       ]) +
       (v.length
-        ? `<div class="grid stag" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${L(v, (o) => `<div class="card tint col"><div class="row sp"><b>Order #${o.id}</b>${chip(nm[o.st], cl[o.st])}</div><div class="mut">Table ${o.tb}, ${ago(o.t)} ago</div><div class="body">${L(o.it, ([i, q, n]) => `<div>${q}× ${M(i).n}${n ? `<div class="mut">${n}</div>` : ''}</div>`)}</div><div class="act">${nx[o.st] ? `<button class="btn" data-a="st" data-v="${o.id}:${nx[o.st][1]}">${nx[o.st][0]}</button>` : '<span class="mut">Waiting for the waiter</span>'}</div></div>`)}</div>`
+        ? `<div class="grid stag" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${L(v, (o) => `<div class="card tint col"><div class="row sp"><b>Order #${o.id}</b>${chip(nm[o.st], cl[o.st])}</div><div class="mut">${locationLabel(o)}, ${ago(o.t)} ago</div>${o.deliveryAddress ? `<div class="mut">${esc(o.deliveryAddress)}</div>` : ''}<div class="body">${L(o.it, ([i, q, , name]) => `<div>${q}× ${esc(name || M(i)?.n || 'Menu item')}</div>`)}</div><div class="act">${nx[o.st] ? `<button class="btn" data-a="st" data-v="${o.id}:${nx[o.st][1]}">${nx[o.st][0]}</button>` : '<span class="mut">Waiting for the waiter</span>'}</div></div>`)}</div>`
         : empty('chef-hat', 'No open orders', 'New orders show up here.'))
     );
   },

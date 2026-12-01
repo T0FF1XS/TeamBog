@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/inventory_helpers.php';
+require_once __DIR__ . '/audit_helpers.php';
 
 function inventory_note(mixed $value, string $fallback): ?string
 {
@@ -138,6 +139,10 @@ if ($action === 'saveIngredient') {
                 );
                 $movement->execute([$ingredientId, $staff['id'], $initialStock]);
             }
+            record_audit_event($db, $staff['id'], 'stock.opening', 'ingredient', $ingredientId, [
+                'quantity' => $initialStock,
+                'unit' => $unit,
+            ]);
             $db->commit();
         } catch (PDOException $error) {
             if ($db->inTransaction()) {
@@ -221,11 +226,18 @@ if ($action === 'restock' || $action === 'adjust') {
         $db->prepare('UPDATE ingredients SET stock_quantity = ? WHERE ingredient_id = ?')
             ->execute([inventory_decimal($newStockMilli), $id]);
         $movementType = $action === 'restock' ? 'restock' : 'adjustment';
-        $db->prepare(
+        $movement = $db->prepare(
             'INSERT INTO inventory_movements
                 (ingredient_id, staff_id, movement_type, quantity_change, note)
              VALUES (?, ?, ?, ?, ?)'
-        )->execute([$id, $staff['id'], $movementType, $quantity, $note]);
+        );
+        $movement->execute([$id, $staff['id'], $movementType, $quantity, $note]);
+        record_audit_event($db, $staff['id'], 'stock.' . $movementType, 'ingredient', (int) $id, [
+            'movementId' => (int) $db->lastInsertId(),
+            'quantityChange' => $quantity,
+            'resultingStock' => inventory_decimal($newStockMilli),
+            'note' => $note,
+        ]);
         $db->commit();
     } catch (PDOException $error) {
         if ($db->inTransaction()) {
@@ -292,6 +304,9 @@ if ($action === 'saveRecipe') {
         foreach ($quantities as $ingredientId => $quantity) {
             $insertRecipe->execute([$menuItemId, $ingredientId, $quantity]);
         }
+        record_audit_event($db, $staff['id'], 'inventory.recipe.save', 'menu_item', (int) $menuItemId, [
+            'ingredientCount' => count($quantities),
+        ]);
         $db->commit();
     } catch (PDOException $error) {
         if ($db->inTransaction()) {
@@ -303,20 +318,37 @@ if ($action === 'saveRecipe') {
     json_response(['menuItemId' => (int) $menuItemId]);
 }
 
-if ($action === 'archiveIngredient') {
+if ($action === 'archiveIngredient' || $action === 'restoreIngredient') {
     $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT);
     if (!$id) {
         json_response(['error' => 'A valid ingredient ID is required.'], 422);
     }
-    $query = $db->prepare(
-        'SELECT 1 FROM ingredients WHERE ingredient_id = ? AND is_active = 1'
-    );
-    $query->execute([$id]);
-    if (!$query->fetchColumn()) {
-        json_response(['error' => 'Ingredient was not found.'], 404);
+    try {
+        $db->beginTransaction();
+        $active = $action === 'archiveIngredient' ? 1 : 0;
+        $query = $db->prepare(
+            'SELECT name FROM ingredients WHERE ingredient_id = ? AND is_active = ? FOR UPDATE'
+        );
+        $query->execute([$id, $active]);
+        $name = $query->fetchColumn();
+        if ($name === false) {
+            $db->rollBack();
+            json_response(['error' => 'Ingredient was not found in the expected status.'], 404);
+        }
+        $newActive = $action === 'restoreIngredient' ? 1 : 0;
+        $db->prepare('UPDATE ingredients SET is_active = ? WHERE ingredient_id = ?')->execute([$newActive, $id]);
+        record_audit_event($db, $staff['id'], 'stock.ingredient.' . ($newActive ? 'restore' : 'archive'), 'ingredient', (int) $id, [
+            'name' => $name,
+        ]);
+        $db->commit();
+    } catch (PDOException $error) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        error_log('Lanay ingredient status update failed: ' . $error->getMessage());
+        json_response(['error' => 'Ingredient status could not be updated. Please try again.'], 500);
     }
-    $db->prepare('UPDATE ingredients SET is_active = 0 WHERE ingredient_id = ?')->execute([$id]);
-    json_response(['id' => (int) $id, 'active' => false]);
+    json_response(['id' => (int) $id, 'active' => (bool) $newActive]);
 }
 
 json_response(['error' => 'Unknown inventory action.'], 422);

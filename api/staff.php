@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/audit_helpers.php';
 
 function staff_pin_is_assigned(PDO $db, string $role, string $pin, ?int $excludeId = null): bool
 {
@@ -93,6 +94,9 @@ if ($action === 'deactivate' || $action === 'activate') {
                 json_response(['error' => 'At least one active owner account must remain.'], 409);
             }
             $db->prepare('UPDATE staff SET is_active = 0 WHERE staff_id = ?')->execute([$id]);
+            record_audit_event($db, $signedInStaff['id'], 'staff.deactivate', 'staff', (int) $id, [
+                'role' => $account['role'],
+            ]);
         } else {
             $pin = $input['pin'] ?? null;
             if (!(bool) $account['is_active']) {
@@ -107,6 +111,9 @@ if ($action === 'deactivate' || $action === 'activate') {
                 $db->prepare(
                     'UPDATE staff SET pin_hash = ?, is_active = 1 WHERE staff_id = ?'
                 )->execute([password_hash($pin, PASSWORD_DEFAULT), $id]);
+                record_audit_event($db, $signedInStaff['id'], 'staff.activate', 'staff', (int) $id, [
+                    'role' => $account['role'],
+                ]);
             } else {
                 $db->rollBack();
                 json_response(['error' => 'This account is already active.'], 409);
@@ -148,11 +155,26 @@ if ($action === 'create') {
         json_response(['error' => "That PIN is already assigned to an active {$role} account."], 409);
     }
 
-    $insert = $db->prepare(
-        'INSERT INTO staff (display_name, role, pin_hash) VALUES (?, ?, ?)'
-    );
-    $insert->execute([$name, $role, password_hash($pin, PASSWORD_DEFAULT)]);
-    json_response(['id' => (int) $db->lastInsertId()], 201);
+    try {
+        $db->beginTransaction();
+        $insert = $db->prepare(
+            'INSERT INTO staff (display_name, role, pin_hash) VALUES (?, ?, ?)'
+        );
+        $insert->execute([$name, $role, password_hash($pin, PASSWORD_DEFAULT)]);
+        $staffId = (int) $db->lastInsertId();
+        record_audit_event($db, $signedInStaff['id'], 'staff.create', 'staff', $staffId, [
+            'name' => $name,
+            'role' => $role,
+        ]);
+        $db->commit();
+    } catch (PDOException $error) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        error_log('Lanay staff creation failed: ' . $error->getMessage());
+        json_response(['error' => 'Staff account could not be created. Please try again.'], 500);
+    }
+    json_response(['id' => $staffId], 201);
 }
 
 $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT);
@@ -210,6 +232,11 @@ if ($pin === '') {
     );
     $update->execute([$name, $role, password_hash($pin, PASSWORD_DEFAULT), $id]);
 }
+record_audit_event($db, $signedInStaff['id'], 'staff.update', 'staff', (int) $id, [
+    'name' => $name,
+    'role' => $role,
+    'pinReset' => $pin !== '',
+]);
 $db->commit();
 
 json_response(['id' => (int) $id, 'active' => (bool) $lockedAccount['is_active']]);

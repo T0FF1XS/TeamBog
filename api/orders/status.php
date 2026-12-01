@@ -47,19 +47,26 @@ try {
     }
 
     $db->prepare('UPDATE orders SET status = ? WHERE order_id = ?')->execute([$to, $orderId]);
-    $tableId = (int) $order['table_id'];
-    $activeQuery = $db->prepare(
-        "SELECT
-            SUM(status IN ('new', 'preparing', 'ready')) AS ordering_count,
-            SUM(status = 'served') AS eating_count
-         FROM orders WHERE table_id = ?"
-    );
-    $activeQuery->execute([$tableId]);
-    $counts = $activeQuery->fetch();
-    $tableStatus = (int) ($counts['ordering_count'] ?? 0) > 0
-        ? 'ordering'
-        : ((int) ($counts['eating_count'] ?? 0) > 0 ? 'eating' : 'free');
-    $db->prepare('UPDATE dining_tables SET status = ? WHERE table_id = ?')->execute([$tableStatus, $tableId]);
+    if ($to === 'ready') {
+        $db->prepare(
+            'INSERT INTO order_ready_events (order_id, ready_at) VALUES (?, CURRENT_TIMESTAMP)'
+        )->execute([$orderId]);
+    }
+    if ($order['table_id'] !== null) {
+        $tableId = (int) $order['table_id'];
+        $activeQuery = $db->prepare(
+            "SELECT
+                SUM(status IN ('new', 'preparing', 'ready')) AS ordering_count,
+                SUM(status = 'served') AS eating_count
+             FROM orders WHERE table_id = ?"
+        );
+        $activeQuery->execute([$tableId]);
+        $counts = $activeQuery->fetch();
+        $tableStatus = (int) ($counts['ordering_count'] ?? 0) > 0
+            ? 'ordering'
+            : ((int) ($counts['eating_count'] ?? 0) > 0 ? 'eating' : 'free');
+        $db->prepare('UPDATE dining_tables SET status = ? WHERE table_id = ?')->execute([$tableStatus, $tableId]);
+    }
     $db->commit();
 } catch (PDOException $error) {
     if ($db->inTransaction()) {

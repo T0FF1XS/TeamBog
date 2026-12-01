@@ -148,6 +148,29 @@ button {
   flex: 1;
 }
 
+.connection {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: #2d6a41;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.connection small {
+  color: var(--mut);
+}
+
+.connection.error {
+  color: #a52c2c;
+}
+
+.connection .btn {
+  min-height: 30px;
+  padding: 2px 9px;
+  font-size: 12px;
+}
+
 .page {
   padding: 22px 26px;
   overflow: auto;
@@ -896,6 +919,14 @@ button {
     font-size: 18px;
   }
 
+  .connection {
+    font-size: 10px;
+  }
+
+  .connection small {
+    display: none;
+  }
+
   .page {
     padding: 14px;
   }
@@ -953,6 +984,161 @@ button {
   .brand {
     width: 130px;
     height: 130px;
+  }
+
+  .shell:not(.cust) {
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+
+  .shell:not(.cust) .top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px 10px;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  }
+
+  .shell:not(.cust) .brand-t {
+    display: none;
+  }
+
+  .shell:not(.cust) .top h1 {
+    min-width: 0;
+    font-size: 17px;
+    line-height: 1.2;
+  }
+
+  .shell:not(.cust) .top > .chip {
+    justify-self: end;
+    padding: 4px 9px;
+  }
+
+  .shell:not(.cust) .top > button {
+    padding: 8px;
+  }
+
+  .shell:not(.cust) .connection {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 11px;
+  }
+
+  .shell:not(.cust) .connection .btn {
+    margin-left: auto;
+  }
+
+  .shell:not(.cust) .connection small {
+    display: inline;
+  }
+
+  .shell:not(.cust) .page {
+    padding: 12px;
+    gap: 12px;
+    overscroll-behavior: contain;
+  }
+
+  .shell:not(.cust) .side {
+    flex: 0 0 auto;
+    gap: 2px;
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+    scroll-padding-inline: 6px;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .shell:not(.cust) .side .nav {
+    flex: 0 0 68px;
+    min-width: 68px;
+    min-height: 48px;
+    padding: 5px 3px;
+    font-size: 10px;
+    line-height: 1.1;
+    text-align: center;
+  }
+
+  .shell:not(.cust) .side .nav b {
+    width: auto;
+    font-size: 17px;
+  }
+
+  .shell:not(.cust) .side .nav:last-child {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    margin-left: auto;
+    border-left: 1px solid var(--line);
+    background: #fff;
+  }
+
+  .shell:not(.cust) .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .shell:not(.cust) .card {
+    min-width: 0;
+    padding: 13px;
+    border-radius: 15px;
+  }
+
+  .shell:not(.cust) .card h3 {
+    font-size: 17px;
+  }
+
+  .shell:not(.cust) .big {
+    font-size: 23px;
+  }
+
+  .shell:not(.cust) .row {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .shell:not(.cust) .row.sp {
+    justify-content: space-between;
+  }
+
+  .shell:not(.cust) .two {
+    gap: 12px;
+  }
+
+  .shell:not(.cust) .two > * {
+    min-width: 0;
+  }
+
+  .shell:not(.cust) .pill {
+    padding: 8px 12px;
+  }
+
+  .shell:not(.cust) .mod {
+    max-height: min(86dvh, 760px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .shell:not(.cust) .toast {
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    text-align: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .shell:not(.cust) .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell:not(.cust) .side .nav {
+    flex-basis: 62px;
+    min-width: 62px;
+  }
+
+  .shell:not(.cust) .page {
+    padding: 10px;
   }
 }
 

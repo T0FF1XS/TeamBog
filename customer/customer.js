@@ -20,7 +20,7 @@ const TAB = [
 const ST = { new: ['Sent', 'warn'], preparing: ['Preparing', 'info'], ready: ['Ready', 'ok'], served: ['Served', 'ok'] };
 const tableToken = new URLSearchParams(location.search).get('token') || '';
 const trackingStorageKey = `lanay.customer.orders.${tableToken}`;
-let U = { tb: 0, seats: 1, scr: 'menu', cart: [], cat: 'Must try', q: '', sl: 0, hold: 0, fn: '', ft: '', rate: 0, land: 1, guests: 1 };
+let U = { tb: 0, seats: 1, scr: 'menu', cart: [], cat: 'Must try', q: '', sl: 0, hold: 0, fn: '', ft: '', rate: 0, land: 1, guests: 1, requests: [] };
 
 const CATI = {
   'Must try': 'flame',
@@ -100,15 +100,18 @@ const V = {
       return `<div class="card rise" style="text-align:center;padding:48px"><div class="eic">${ico('shopping-basket')}</div><b>Nothing ordered yet</b><p class="mut">Pick your dishes from the menu.</p><button class="btn" data-a="go" data-v="menu">Open the menu</button></div>`;
     return (
       (U.cart.length
-        ? `<div class="card col rise"><h3>Your new order</h3>${L(U.cart, ([i, q]) => `<div class="row sp"><span>${ico(M(i).e)} ${esc(M(i).n)}</span><div class="qty"><button data-a="sub" data-v="${i}">−</button><b>${q}</b><button class="p" data-a="add" data-v="${i}">+</button></div></div>`)}<div class="row sp"><b>Total</b><b class="big" style="font-size:22px">${P(sum(U.cart))}</b></div><label class="mut" for="guest-count">Guests (up to ${U.seats})</label><input id="guest-count" type="number" min="1" max="${U.seats}" value="${U.guests}" oninput="U.guests=Number(this.value)"><button class="btn w" data-a="place">${ico('chef-hat')} Send to the kitchen</button></div>`
+        ? `<div class="card col rise"><h3>Your new order</h3>${L(U.cart, ([i, q]) => `<div class="row sp"><span>${ico(M(i).e)} ${esc(M(i).n)}</span><div class="qty"><button data-a="sub" data-v="${i}">−</button><b>${q}</b><button class="p" data-a="add" data-v="${i}">+</button></div></div>`)}<div class="row sp"><b>Total</b><b class="big" style="font-size:22px">${P(sum(U.cart))}</b></div><label class="mut" for="guest-count">Guests (up to ${U.seats})</label><input id="guest-count" type="number" min="1" max="${U.seats}" value="${U.guests}" oninput="U.guests=Number(this.value)"><button class="btn w" data-a="place" ${U.placing ? 'disabled' : ''}>${ico('chef-hat')} ${U.placing ? 'Sending order...' : 'Send to the kitchen'}</button></div>`
         : '') +
-      L(os, (o) => `<div class="card tint col rise"><div class="row sp"><b>Order #${o.id}</b>${chip(ST[o.st]?.[0] || esc(o.st), ST[o.st]?.[1])}</div><div class="row">${L(['Sent', 'Preparing', 'Ready', 'Served'], (x, i) => `<div class="step ${i <= k.indexOf(o.st) ? 'on' : ''}"><i>${ico(STI[i])}</i>${x}</div>`)}</div><div class="mut">${o.it.map(([i, q]) => q + '× ' + esc(M(i)?.n || 'Menu item')).join(', ')}</div><b>${P(sum(o.it))}</b></div>`) +
+      L(os, (o) => `<div class="card tint col rise"><div class="row sp"><b>Order #${o.id}</b>${chip(ST[o.st]?.[0] || esc(o.st), ST[o.st]?.[1])}</div><div class="row">${L(['Sent', 'Preparing', 'Ready', 'Served'], (x, i) => `<div class="step ${i <= k.indexOf(o.st) ? 'on' : ''}"><i>${ico(STI[i])}</i>${x}</div>`)}</div><div class="mut">${o.it.map(([i, q, , name]) => q + '× ' + esc(name || M(i)?.n || 'Menu item')).join(', ')}</div><b>${P(sum(o.it))}</b></div>`) +
       (os.length ? `<div class="row sp rise order-total"><b>Table total</b><b class="big" style="font-size:22px">${P(os.reduce((a, o) => a + sum(o.it), 0))}</b></div>` : '') +
       (S.set.vat ? `<p class="mut">Prices include VAT.</p>` : '')
     );
   },
   help: () =>
-    `<div class="card col rise"><h3>Need something?</h3><p class="mut">Waiter calls and bill requests are not connected yet. Please ask a staff member.</p></div><div class="card col rise"><h3>Feedback</h3><p class="mut">Customer feedback is not connected yet.</p></div>`,
+    `<div class="card col rise"><h3>Need something?</h3><p class="mut">Your request will appear on the staff stations for Table ${U.tb}.</p>${L([['bill', 'Request the bill', 'receipt'], ['waiter', 'Call a waiter', 'concierge-bell']], ([type, label, icon]) => {
+      const request = U.requests.find((item) => item.type === type && item.status === 'pending');
+      return `<button class="btn w" style="margin-top:8px" data-a="serviceRequest" data-v="${type}" ${request ? 'disabled' : ''}>${ico(icon)} ${request ? `${label} sent` : label}</button>`;
+    })}<p class="mut" aria-live="polite">${U.requests.some((item) => item.status === 'pending') ? 'Staff have been notified.' : U.requests.some((item) => item.status === 'resolved') ? 'Staff marked your last request handled.' : ''}</p></div><div class="card col rise"><h3>Feedback</h3>${U.feedbackSent ? '<p class="mut" role="status">Thank you. Your feedback was submitted anonymously.</p>' : `<p class="mut">Rate your experience. Your response is anonymous.</p><label for="feedback-rating">Rating</label><select id="feedback-rating" onchange="U.feedbackRating=Number(this.value)"><option value="">Choose a rating</option>${L([5, 4, 3, 2, 1], (rating) => `<option value="${rating}" ${Number(U.feedbackRating) === rating ? 'selected' : ''}>${rating} star${rating === 1 ? '' : 's'}</option>`)}</select><label for="feedback-comment">Optional comment</label><textarea id="feedback-comment" maxlength="500" oninput="U.feedbackComment=this.value">${esc(U.feedbackComment || '')}</textarea><button class="btn w" data-a="submitFeedback">Send feedback</button>`}</div>`,
 };
 
 const draw = (anim) => {
@@ -159,20 +162,26 @@ const A = {
   },
   more: (v, b) => b.classList.toggle('open'),
   add: (id) => {
+    if (U.placing) return;
     if (!M(id)?.on) return toast('This dish is currently unavailable.');
     const x = U.cart.find((x) => x[0] == id);
     x ? x[1]++ : U.cart.push([+id, 1]);
     render();
   },
   sub: (id) => {
+    if (U.placing) return;
     const x = U.cart.find((x) => x[0] == id);
     if (x && --x[1] < 1) U.cart = U.cart.filter((y) => y != x);
     render();
   },
   place: async () => {
+    if (U.placing) return;
     if (U.cart.some(([i]) => !M(i)?.on)) return toast('A dish just sold out, please remove it');
     const guests = Number(U.guests || 1);
     if (!Number.isInteger(guests) || guests < 1 || guests > U.seats) return toast('Enter a valid guest count.');
+    let orderSaved = false;
+    U.placing = true;
+    render();
     try {
       const result = await Backend.request('orders.php', {
         method: 'POST',
@@ -183,14 +192,52 @@ const A = {
           items: U.cart.map(([itemId, quantity]) => ({ itemId, quantity })),
         },
       });
+      orderSaved = true;
       const tracking = readTracking();
       tracking.push({ orderId: Number(result.id), token: result.trackingToken });
       sessionStorage.setItem(trackingStorageKey, JSON.stringify(tracking));
       U.cart = [];
       U.guests = 1;
+      U.placing = false;
       await refreshCustomerOrders();
       toast('Order sent to the kitchen');
       render();
+    } catch (error) {
+      U.placing = false;
+      render();
+      toast(orderSaved
+        ? 'Order was sent, but tracking could not refresh. Please retry sync; do not send it again.'
+        : error.message);
+    }
+  },
+  serviceRequest: async (type) => {
+    try {
+      await Backend.request('service-requests.php', {
+        method: 'POST',
+        body: { tableToken, type },
+      });
+      await refreshCustomerRequests();
+      toast(type === 'bill' ? 'Staff have been notified that you need the bill.' : 'A waiter has been notified.');
+      render();
+    } catch (error) {
+      toast(error.message);
+    }
+  },
+  submitFeedback: async () => {
+    const rating = Number(U.feedbackRating || $('#feedback-rating')?.value);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) return toast('Choose a rating from 1 to 5.');
+    try {
+      await Backend.request('customer-feedback.php', {
+        method: 'POST',
+        body: {
+          tableToken,
+          rating,
+          comment: U.feedbackComment || '',
+        },
+      });
+      U.feedbackSent = true;
+      render();
+      toast('Thank you for your feedback.');
     } catch (error) {
       toast(error.message);
     }
@@ -237,6 +284,7 @@ function customerMenuRecord(item) {
     e: CATI[item.category] || 'utensils',
     d: '',
     on: item.available ? 1 : 0,
+    recipeConfigured: Boolean(item.recipeConfigured),
     t: 0,
   };
 }
@@ -254,9 +302,7 @@ function readTracking() {
 function customerMenuItem(name, price) {
   let item = MENU.find((candidate) => candidate.n === name);
   if (!item) {
-    const id = Math.max(0, ...MENU.map((candidate) => candidate.id)) + 1;
-    item = { id, n: name, p: Number(price), c: 'Other', e: 'utensils', on: 0 };
-    MENU.push(item);
+    item = { id: 0, n: name, p: Number(price), c: 'Other', e: 'utensils', on: 0 };
   }
   return item;
 }
@@ -276,8 +322,17 @@ async function refreshCustomerOrders() {
     t: parseDate(order.createdAt),
     it: order.items.map((line) => {
       const item = customerMenuItem(line.name, line.price);
-      return [item.id, Number(line.quantity), Number(line.price)];
+      return [item.id, Number(line.quantity), Number(line.price), line.name];
     }),
+  }));
+}
+async function refreshCustomerRequests() {
+  const result = await Backend.request(
+    `service-requests.php?token=${encodeURIComponent(tableToken)}`
+  );
+  U.requests = result.requests.map((request) => ({
+    type: request.request_type,
+    status: request.status,
   }));
 }
 async function initializeCustomerPage() {
@@ -297,11 +352,13 @@ async function initializeCustomerPage() {
     CATS.splice(0, CATS.length, ...new Set(items.map((item) => item.c)));
     S.set.qr = 1;
     await refreshCustomerOrders();
+    await refreshCustomerRequests();
     render(1);
     setInterval(async () => {
       if (document.hidden) return;
       try {
         await refreshCustomerOrders();
+        await refreshCustomerRequests();
         if (!/INPUT|TEXTAREA/.test(document.activeElement.tagName)) draw();
       } catch (error) {
         toast(error.message);

@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS dining_tables (
 
 CREATE TABLE IF NOT EXISTS orders (
     order_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    table_id INT UNSIGNED NOT NULL,
+    table_id INT UNSIGNED NULL,
     created_by BIGINT UNSIGNED NULL,
     source ENUM('staff', 'qr') NOT NULL DEFAULT 'staff',
     customer_tracking_token_hash CHAR(64) NULL,
@@ -169,6 +169,148 @@ CREATE TABLE IF NOT EXISTS payments (
         ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_payments_staff
         FOREIGN KEY (received_by) REFERENCES staff (staff_id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS service_requests (
+    request_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    table_id INT UNSIGNED NOT NULL,
+    request_type ENUM('bill', 'waiter') NOT NULL,
+    status ENUM('pending', 'resolved') NOT NULL DEFAULT 'pending',
+    resolved_by BIGINT UNSIGNED NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at TIMESTAMP NULL,
+    PRIMARY KEY (request_id),
+    KEY idx_service_requests_pending (status, created_at),
+    KEY idx_service_requests_table (table_id, request_id),
+    CONSTRAINT fk_service_request_table
+        FOREIGN KEY (table_id) REFERENCES dining_tables (table_id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_service_request_staff
+        FOREIGN KEY (resolved_by) REFERENCES staff (staff_id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS cash_closeouts (
+    closeout_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    close_date DATE NOT NULL,
+    opening_float DECIMAL(10, 2) UNSIGNED NOT NULL,
+    expected_cash DECIMAL(10, 2) UNSIGNED NOT NULL,
+    counted_cash DECIMAL(10, 2) UNSIGNED NOT NULL,
+    variance DECIMAL(10, 2) NOT NULL,
+    staff_id BIGINT UNSIGNED NULL,
+    closed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (closeout_id),
+    UNIQUE KEY uq_cash_closeouts_date (close_date),
+    CONSTRAINT fk_cash_closeout_staff
+        FOREIGN KEY (staff_id) REFERENCES staff (staff_id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS order_ready_events (
+    order_id BIGINT UNSIGNED NOT NULL,
+    ready_at DATETIME NOT NULL,
+    PRIMARY KEY (order_id),
+    CONSTRAINT fk_order_ready_event_order
+        FOREIGN KEY (order_id) REFERENCES orders (order_id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    audit_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    staff_id BIGINT UNSIGNED NULL,
+    action_key VARCHAR(60) NOT NULL,
+    entity_type VARCHAR(40) NOT NULL,
+    entity_id BIGINT UNSIGNED NULL,
+    details LONGTEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (audit_id),
+    KEY idx_audit_events_created (created_at),
+    KEY idx_audit_events_entity (entity_type, entity_id),
+    CONSTRAINT fk_audit_event_staff
+        FOREIGN KEY (staff_id) REFERENCES staff (staff_id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS order_fulfillment (
+    order_id BIGINT UNSIGNED NOT NULL,
+    fulfillment_type ENUM('takeout', 'delivery') NOT NULL,
+    delivery_address VARCHAR(255) NOT NULL DEFAULT '',
+    delivery_fee DECIMAL(10, 2) UNSIGNED NOT NULL DEFAULT 0,
+    delivery_status ENUM('pending', 'preparing', 'out_for_delivery', 'completed', 'cancelled')
+        NOT NULL DEFAULT 'pending',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (order_id),
+    KEY idx_order_fulfillment_type_status (fulfillment_type, delivery_status),
+    CONSTRAINT fk_order_fulfillment_order
+        FOREIGN KEY (order_id) REFERENCES orders (order_id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS order_discounts (
+    order_id BIGINT UNSIGNED NOT NULL,
+    amount DECIMAL(10, 2) UNSIGNED NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+    authorized_by BIGINT UNSIGNED NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (order_id),
+    CONSTRAINT fk_order_discount_order
+        FOREIGN KEY (order_id) REFERENCES orders (order_id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_order_discount_staff
+        FOREIGN KEY (authorized_by) REFERENCES staff (staff_id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS customer_feedback (
+    feedback_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    rating TINYINT UNSIGNED NOT NULL,
+    comment VARCHAR(500) NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (feedback_id),
+    KEY idx_customer_feedback_created (created_at),
+    CONSTRAINT chk_customer_feedback_rating CHECK (rating BETWEEN 1 AND 5)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS cashier_shifts (
+    shift_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    staff_id BIGINT UNSIGNED NOT NULL,
+    opened_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    opening_float DECIMAL(10, 2) UNSIGNED NOT NULL,
+    closed_at TIMESTAMP NULL,
+    expected_cash DECIMAL(10, 2) UNSIGNED NULL,
+    counted_cash DECIMAL(10, 2) UNSIGNED NULL,
+    variance DECIMAL(10, 2) NULL,
+    PRIMARY KEY (shift_id),
+    KEY idx_cashier_shifts_staff_opened (staff_id, opened_at),
+    KEY idx_cashier_shifts_open (closed_at, staff_id),
+    CONSTRAINT fk_cashier_shift_staff
+        FOREIGN KEY (staff_id) REFERENCES staff (staff_id)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS catering_bookings (
+    booking_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    customer_name VARCHAR(100) NOT NULL,
+    contact_phone VARCHAR(40) NOT NULL,
+    event_at DATETIME NOT NULL,
+    event_address VARCHAR(255) NOT NULL,
+    guest_count SMALLINT UNSIGNED NOT NULL,
+    details TEXT NOT NULL,
+    status ENUM('pending', 'confirmed', 'completed', 'cancelled')
+        NOT NULL DEFAULT 'pending',
+    created_by BIGINT UNSIGNED NULL,
+    updated_by BIGINT UNSIGNED NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (booking_id),
+    KEY idx_catering_bookings_event_status (event_at, status),
+    KEY idx_catering_bookings_created (created_at),
+    CONSTRAINT fk_catering_booking_created_by
+        FOREIGN KEY (created_by) REFERENCES staff (staff_id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_catering_booking_updated_by
+        FOREIGN KEY (updated_by) REFERENCES staff (staff_id)
         ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
